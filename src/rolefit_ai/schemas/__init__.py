@@ -1,1 +1,45 @@
-"""Pydantic-схеми CV, вимог вакансії, gap-аналізу та точкових правок з evidence_quote."""
+"""Pydantic schemas for CV data, job analysis, gaps and evidence-backed edits."""
+
+from rolefit_ai.schemas.models import (
+    Bullet,
+    BulletEdit,
+    Contacts,
+    CVData,
+    Evidence,
+    Experience,
+    ExtractedCV,
+    ExtractedExperience,
+    ExtractedProject,
+    ExtraSection,
+    GapAnswer,
+    GapQuestion,
+    JobAnalysis,
+    Project,
+    ProposedEdit,
+    RejectedEdit,
+    RewriteResponse,
+    SourceKind,
+    split_skills,
+)
+
+__all__ = [
+    "Bullet",
+    "BulletEdit",
+    "CVData",
+    "Contacts",
+    "Evidence",
+    "ExtraSection",
+    "Experience",
+    "ExtractedCV",
+    "ExtractedExperience",
+    "ExtractedProject",
+    "GapAnswer",
+    "GapQuestion",
+    "JobAnalysis",
+    "Project",
+    "ProposedEdit",
+    "RejectedEdit",
+    "RewriteResponse",
+    "SourceKind",
+    "split_skills",
+]
