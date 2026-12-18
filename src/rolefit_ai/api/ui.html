@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RoleFit AI — CV Tailoring</title>
+  <style>
+    :root {
+      --bg: #f1f5f9; --card: #ffffff; --border: #cbd5e1; --soft-border: #e2e8f0;
+      --text: #0f172a; --muted: #475569; --primary: #2563eb; --primary-hover: #1d4ed8;
+      --ok-bg: #dcfce7; --ok-fg: #166534; --warn-bg: #fef3c7; --warn-fg: #92400e;
+      --err-bg: #fee2e2; --err-fg: #991b1b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px 16px 64px; background: var(--bg); color: var(--text);
+      font-family: system-ui, -apple-system, sans-serif; line-height: 1.5;
+    }
+    .container { max-width: 920px; margin: 0 auto; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 12px; margin-bottom: 20px;
+    }
+    .brand h1 { margin: 0; font-size: 1.55rem; }
+    .brand p { margin: 2px 0 0; font-size: 0.9rem; color: var(--muted); }
+    .header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex; align-items: center; padding: 5px 12px;
+      border-radius: 999px; font-size: 0.82rem; font-weight: 600;
+      background: #e2e8f0; color: #334155;
+    }
+    .pill.ok { background: var(--ok-bg); color: var(--ok-fg); }
+    .pill.err { background: var(--err-bg); color: var(--err-fg); }
+    .link-btn {
+      padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); text-decoration: none;
+      font-size: 0.85rem; font-weight: 600;
+    }
+    .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 20px; }
+    @media (max-width: 640px) { .steps { grid-template-columns: 1fr; } }
+    .step-chip {
+      padding: 9px 12px; border-radius: 8px; background: var(--card);
+      border: 1px solid var(--soft-border); font-size: 0.85rem; font-weight: 600;
+      color: var(--muted); text-align: center;
+    }
+    .step-chip.active { border-color: var(--primary); color: var(--primary); background: #eff6ff; }
+    .step-chip.done { border-color: #86efac; color: var(--ok-fg); background: #f0fdf4; }
+    .card {
+      background: var(--card); border: 1px solid var(--soft-border); border-radius: 12px;
+      padding: 22px 24px; margin-bottom: 18px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .card h2 { margin: 0 0 6px; font-size: 1.15rem; }
+    .sub { margin: 0 0 14px; font-size: 0.88rem; color: var(--muted); }
+    .hidden { display: none !important; }
+    label { display: block; font-size: 0.88rem; font-weight: 600; margin: 12px 0 5px; }
+    input[type="file"], textarea {
+      width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px;
+      font: inherit; font-size: 0.92rem; background: #fff;
+    }
+    textarea { min-height: 110px; resize: vertical; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
+    button {
+      padding: 9px 16px; border-radius: 8px; border: 1px solid transparent;
+      font: inherit; font-size: 0.9rem; font-weight: 600; cursor: pointer;
+    }
+    button.primary { background: var(--primary); color: #fff; }
+    button.primary:hover:not(:disabled) { background: var(--primary-hover); }
+    button.secondary { background: #fff; border-color: var(--border); color: var(--text); }
+    button.small { padding: 5px 11px; font-size: 0.82rem; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .tabs { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+    .tabs button { border-radius: 0; border: 0; background: #fff; color: var(--muted); padding: 6px 14px; }
+    .tabs button.active { background: var(--primary); color: #fff; }
+    .progress-bar {
+      width: 100%; height: 12px; background: #e2e8f0; border-radius: 999px; overflow: hidden;
+      margin: 10px 0 8px;
+    }
+    .progress-fill { height: 100%; width: 0%; background: var(--primary); transition: width 0.3s ease; }
+    .metrics { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.84rem; color: var(--muted); }
+    .alert { padding: 10px 14px; border-radius: 8px; font-size: 0.88rem; margin-top: 12px; }
+    .alert.ok { background: var(--ok-bg); color: var(--ok-fg); }
+    .alert.warn { background: var(--warn-bg); color: var(--warn-fg); }
+    .alert.err { background: var(--err-bg); color: var(--err-fg); }
+    .toolbar {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--soft-border);
+      margin-bottom: 16px;
+    }
+    .cv-sheet {
+      border: 1px solid var(--soft-border); border-radius: 10px; padding: 24px 28px;
+      background: #fff; margin-top: 14px;
+    }
+    .cv-sheet h1 { margin: 0 0 2px; font-size: 1.65rem; }
+    .cv-sheet .headline { margin: 0 0 4px; font-weight: 600; color: var(--muted); }
+    .cv-sheet .contacts { margin: 0 0 14px; font-size: 0.88rem; color: var(--muted); }
+    .cv-sheet h2 {
+      margin: 18px 0 6px; font-size: 1.05rem; border-bottom: 1px solid var(--soft-border);
+      padding-bottom: 3px;
+    }
+    .cv-sheet h3 { margin: 12px 0 4px; font-size: 0.96rem; }
+    .cv-sheet ul { margin: 4px 0 10px; padding-left: 20px; }
+    .edit-box {
+      border: 1px solid var(--soft-border); border-radius: 10px; padding: 14px;
+      margin-top: 12px; background: #fafafa;
+    }
+    .edit-head {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 8px; margin-bottom: 8px;
+    }
+    .tid { font-family: monospace; font-weight: 700; font-size: 0.9rem; }
+    .diff-box {
+      background: #fff; border: 1px solid var(--soft-border); border-radius: 6px;
+      padding: 10px 12px; font-size: 0.92rem; margin-bottom: 8px;
+    }
+    del { background: var(--err-bg); color: var(--err-fg); text-decoration: line-through; padding: 0 2px; }
+    ins { background: var(--ok-bg); color: var(--ok-fg); text-decoration: none; padding: 0 2px; }
+    .meta { font-size: 0.84rem; color: var(--muted); margin: 4px 0; }
+    .choice-group { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .choice-group button.selected-accept { background: var(--ok-bg); color: var(--ok-fg); border-color: #86efac; }
+    .choice-group button.selected-edit { background: #dbeafe; color: #1e40af; border-color: #93c5fd; }
+    .choice-group button.selected-reject { background: var(--err-bg); color: var(--err-fg); border-color: #fca5a5; }
+    details { margin-top: 12px; font-size: 0.88rem; }
+    summary { cursor: pointer; font-weight: 600; color: var(--muted); }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="brand">
+      <h1>RoleFit AI</h1>
+      <p>Upload your CV and job posting, preview tailored changes, and download PDF or DOCX</p>
+    </div>
+    <div class="header-right">
+      <span id="health-pill" class="pill">Checking Ollama...</span>
+      <a class="link-btn" href="/docs" target="_blank" rel="noopener">API Docs (Swagger)</a>
+    </div>
+  </header>
+
+  <div class="steps">
+    <div id="chip-1" class="step-chip active">1. Upload CV &amp; Job</div>
+    <div id="chip-2" class="step-chip">2. Processing</div>
+    <div id="chip-3" class="step-chip">3. Preview &amp; Download</div>
+  </div>
+
+  <section id="upload-card" class="card">
+    <h2>1. Upload CV &amp; Job Description</h2>
+    <p class="sub">Everything runs locally with strict fact checks — nothing outside your CV or notes is invented.</p>
+    <form id="tailor-form">
+      <label for="cv-file">CV file (.pdf, .docx, .txt, .md)</label>
+      <input id="cv-file" type="file" accept=".pdf,.docx,.txt,.md" required />
+
+      <label>Job description</label>
+      <div class="tabs" role="tablist">
+        <button id="tab-job-text" class="active" type="button">Paste Text</button>
+        <button id="tab-job-file" type="button">Upload File</button>
+      </div>
+      <div id="job-text-wrap" style="margin-top: 8px;">
+        <textarea id="job-text" placeholder="Paste the full job requirements and responsibilities..."></textarea>
+      </div>
+      <div id="job-file-wrap" class="hidden" style="margin-top: 8px;">
+        <input id="job-file" type="file" accept=".txt,.md,.pdf,.docx" />
+      </div>
+
+      <details>
+        <summary>Optional: Extra experience notes</summary>
+        <label for="notes-text">Additional facts or tools not in your CV</label>
+        <textarea id="notes-text" placeholder="Example: Built Redis rate limiter for billing API..."></textarea>
+        <label for="notes-file">Or upload notes file</label>
+        <input id="notes-file" type="file" accept=".pdf,.docx,.txt,.md" />
+      </details>
+
+      <div id="upload-error" class="alert err hidden"></div>
+      <div class="row">
+        <button id="submit-btn" class="primary" type="submit">Tailor My CV</button>
+      </div>
+    </form>
+  </section>
+
+  <section id="progress-card" class="card hidden">
+    <h2 id="progress-title">Processing...</h2>
+    <p id="progress-message" class="sub">Starting...</p>
+    <div class="progress-bar"><div id="progress-fill" class="progress-fill"></div></div>
+    <div id="progress-metrics" class="metrics"></div>
+    <div id="progress-error" class="alert err hidden"></div>
+    <div class="row">
+      <button id="retry-btn" class="secondary hidden" type="button">Back / Retry</button>
+    </div>
+  </section>
+
+  <section id="preview-card" class="card hidden">
+    <div class="toolbar">
+      <div>
+        <h2 id="preview-title">Tailored CV Ready</h2>
+        <p id="preview-summary" class="sub" style="margin: 0;"></p>
+      </div>
+      <div class="row" style="margin-top: 0;">
+        <button id="dl-pdf-btn" class="primary" type="button">Download PDF</button>
+        <button id="dl-docx-btn" class="secondary" type="button">Download DOCX</button>
+        <button id="new-cv-btn" class="secondary" type="button">New CV</button>
+      </div>
+    </div>
+
+    <div id="missing-alert" class="alert warn hidden"></div>
+    <div id="unverified-alert" class="alert warn hidden"></div>
+
+    <div class="tabs" style="margin-top: 12px;">
+      <button id="tab-cv" class="active" type="button">CV Preview</button>
+      <button id="tab-changes" type="button">Changes (0)</button>
+    </div>
+
+    <div id="cv-view" class="cv-sheet"></div>
+
+    <div id="changes-view" class="hidden">
+      <div id="edits-list"></div>
+      <details id="rejected-wrap" class="hidden">
+        <summary id="rejected-summary"></summary>
+        <div id="rejected-list"></div>
+      </details>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  const state = {
+    sessionId: null,
+    jobMode: "text",
+    pollTimer: null,
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+  function renderDiff(diff) {
+    return esc(diff)
+      .replace(/\[-(.*?)-\]/g, "<del>$1</del>")
+      .replace(/\{\+(.*?)\+\}/g, "<ins>$1</ins>");
+  }
+
+  function setStep(num) {
+    for (let i = 1; i <= 3; i++) {
+      const chip = $(`chip-${i}`);
+      chip.classList.remove("active", "done");
+      if (i < num) chip.classList.add("done");
+      if (i === num) chip.classList.add("active");
+    }
+  }
+
+  async function apiFetch(url, options = {}) {
+    const res = await fetch(url, options);
+    const ct = res.headers.get("content-type") || "";
+    const data = ct.includes("application/json") ? await res.json() : await res.text();
+    if (!res.ok) {
+      const detail = typeof data === "object" && data.detail ? data.detail : String(data);
+      throw new Error(detail || `HTTP ${res.status}`);
+    }
+    return data;
+  }
+
+  async function checkHealth() {
+    const pill = $("health-pill");
+    try {
+      const data = await apiFetch("/health");
+      pill.className = "pill ok";
+      pill.textContent = `Ollama ready: ${data.extraction_model}`;
+    } catch (err) {
+      pill.className = "pill err";
+      pill.textContent = "LLM offline — check Ollama";
+      pill.title = err.message;
+    }
+  }
+
+  function showProgress(snap) {
+    $("progress-card").classList.remove("hidden");
+    $("progress-error").classList.add("hidden");
+    $("retry-btn").classList.add("hidden");
+    $("progress-title").textContent =
+      snap.status === "ready" ? "Completed" : `Processing (Step ${snap.step}/${snap.total_steps})...`;
+    $("progress-message").textContent = snap.message;
+    $("progress-fill").style.width = `${snap.progress_percent}%`;
+    const metrics = [`Elapsed: ${snap.elapsed_seconds}s`, `Tokens: ${snap.tokens_generated}`];
+    if (snap.estimated_remaining_seconds !== undefined && snap.estimated_remaining_seconds !== null && snap.status === "processing") {
+      metrics.push(`Remaining: ~${Math.round(snap.estimated_remaining_seconds)}s`);
+    }
+    if (snap.tokens_per_second) {
+      metrics.push(`Speed: ${snap.tokens_per_second} tok/s`);
+    }
+    $("progress-metrics").textContent = metrics.join(" · ");
+  }
+
+  function showProgressError(msg) {
+    $("progress-card").classList.remove("hidden");
+    $("progress-title").textContent = "Processing failed";
+    $("progress-message").textContent = "Fix the issue and retry.";
+    $("progress-error").textContent = msg;
+    $("progress-error").classList.remove("hidden");
+    $("retry-btn").classList.remove("hidden");
+    $("submit-btn").disabled = false;
+  }
+
+  function stopPolling() {
+    if (state.pollTimer) {
+      clearTimeout(state.pollTimer);
+      state.pollTimer = null;
+    }
+  }
+
+  async function pollStatus() {
+    stopPolling();
+    try {
+      const snap = await apiFetch(`/sessions/${state.sessionId}/status`);
+      showProgress(snap);
+      if (snap.status === "processing") {
+        state.pollTimer = setTimeout(pollStatus, (snap.poll_after_seconds || 2) * 1000);
+        return;
+      }
+      if (snap.status === "failed") {
+        showProgressError(snap.error || snap.message);
+        return;
+      }
+      $("submit-btn").disabled = false;
+      const preview = await apiFetch(`/sessions/${state.sessionId}/preview`);
+      renderPreview(preview);
+      setStep(3);
+    } catch (err) {
+      showProgressError(err.message);
+    }
+  }
+
+  const DEFAULT_TITLES = {
+    summary: "Summary", skills: "Skills", experience: "Experience", projects: "Projects",
+    education: "Education", certifications: "Certifications", languages: "Languages", other: "Other",
+  };
+
+  function sectionTitle(cv, key) {
+    const custom = cv.section_titles && cv.section_titles[key];
+    return custom && custom.trim() ? custom.trim() : (DEFAULT_TITLES[key] || key);
+  }
+
+  function renderCvSheet(cv) {
+    const parts = [];
+    if (cv.name) parts.push(`<h1>${esc(cv.name)}</h1>`);
+    if (cv.headline) parts.push(`<p class="headline">${esc(cv.headline)}</p>`);
+    const c = cv.contacts || {};
+    const contactBits = [c.email, c.phone, c.location, ...(c.links || [])].filter((v) => v && v.trim());
+    if (contactBits.length) parts.push(`<p class="contacts">${contactBits.map(esc).join(" &middot; ")}</p>`);
+    if (cv.summary) parts.push(`<h2>${esc(sectionTitle(cv, "summary"))}</h2><p>${esc(cv.summary)}</p>`);
+    if (cv.skills && cv.skills.length) {
+      const st = esc(sectionTitle(cv, "skills"));
+      if (cv.skills.some((s) => s.includes(":"))) {
+        parts.push(`<h2>${st}</h2><ul>${cv.skills.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>`);
+      } else {
+        parts.push(`<h2>${st}</h2><p>${cv.skills.map(esc).join(", ")}</p>`);
+      }
+    }
+    if (cv.experience && cv.experience.length) {
+      parts.push(`<h2>${esc(sectionTitle(cv, "experience"))}</h2>`);
+      for (const exp of cv.experience) {
+        const period = exp.period ? ` (${esc(exp.period)})` : "";
+        parts.push(`<h3>${esc(exp.title)} &mdash; ${esc(exp.company)}${period}</h3>`);
+        if (exp.bullets && exp.bullets.length) {
+          parts.push(`<ul>${exp.bullets.map((b) => `<li>${esc(b.text)}</li>`).join("")}</ul>`);
+        }
+      }
+    }
+    if (cv.projects && cv.projects.length) {
+      parts.push(`<h2>${esc(sectionTitle(cv, "projects"))}</h2>`);
+      for (const p of cv.projects) {
+        const link = p.link ? ` &mdash; ${esc(p.link)}` : "";
+        parts.push(`<h3>${esc(p.name)}${link}</h3>`);
+        if (p.description) parts.push(`<p>${esc(p.description.text)}</p>`);
+        if (p.bullets && p.bullets.length) {
+          parts.push(`<ul>${p.bullets.map((b) => `<li>${esc(b.text)}</li>`).join("")}</ul>`);
+        }
+      }
+    }
+    for (const [key, items] of [
+      ["education", cv.education],
+      ["certifications", cv.certifications],
+      ["languages", cv.languages],
+    ]) {
+      if (items && items.length) {
+        parts.push(`<h2>${esc(sectionTitle(cv, key))}</h2><ul>${items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>`);
+      }
+    }
+    for (const sec of cv.extra_sections || []) {
+      parts.push(
+        `<h2>${esc(sec.title || sectionTitle(cv, "other"))}</h2><ul>${(sec.lines || []).map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`
+      );
+    }
+    $("cv-view").innerHTML = parts.join("") || "<p>No CV sections extracted.</p>";
+  }
+
+  async function sendPatch(targetId, action, text = null) {
+    const item = { target_id: targetId, action };
+    if (action === "edit") item.text = text;
+    try {
+      const updated = await apiFetch(`/sessions/${state.sessionId}/edits`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ edits: [item] }),
+      });
+      renderPreview(updated);
+    } catch (err) {
+      showProgressError(err.message);
+    }
+  }
+
+  function renderPreview(preview) {
+    $("preview-card").classList.remove("hidden");
+    $("preview-title").textContent = `Tailored CV — ${preview.job_role}`;
+    $("preview-summary").textContent = preview.message;
+
+    if (preview.missing_requirements && preview.missing_requirements.length) {
+      $("missing-alert").textContent =
+        `Not found in your CV (kept honest, not invented): ${preview.missing_requirements.join(", ")}`;
+      $("missing-alert").classList.remove("hidden");
+    } else {
+      $("missing-alert").classList.add("hidden");
+    }
+
+    if (preview.unverified_items && preview.unverified_items.length) {
+      $("unverified-alert").textContent =
+        `Notice: extracted wording differed from source for [${preview.unverified_items.join(", ")}].`;
+      $("unverified-alert").classList.remove("hidden");
+    } else {
+      $("unverified-alert").classList.add("hidden");
+    }
+
+    renderCvSheet(preview.cv);
+
+    const edits = preview.edits || [];
+    $("tab-changes").textContent = `Changes (${edits.length})`;
+    const list = $("edits-list");
+    list.innerHTML = "";
+    if (!edits.length) {
+      list.innerHTML = '<div class="alert ok">No edits proposed — your CV already matches as-is.</div>';
+    }
+    for (const e of edits) {
+      const box = document.createElement("div");
+      box.className = "edit-box";
+      const ev = e.evidence.map((x) => `<li><strong>${esc(x.source)}:</strong> "${esc(x.quote)}"</li>`).join("");
+      const warns = (e.warnings || []).map((w) => `<div class="alert warn">Warning: ${esc(w)}</div>`).join("");
+      const currentText = e.final_text || e.proposed_text;
+      const editHint = e.target_id === "skills"
+        ? '<div class="meta">Separate skills or skill groups with ";" (semicolon).</div>'
+        : "";
+      box.innerHTML = `
+        <div class="edit-head">
+          <span class="tid">${esc(e.target_id)}</span>
+          <span class="meta">${esc(e.why_changed)}</span>
+        </div>
+        <div class="diff-box">${renderDiff(e.diff)}</div>
+        <ul class="meta" style="margin: 4px 0 6px; padding-left: 18px;">${ev}</ul>
+        ${warns}
+        <div class="choice-group">
+          <button type="button" class="small ${e.decision === "accepted" ? "selected-accept" : ""}" data-act="accept">Keep</button>
+          <button type="button" class="small ${e.decision === "edited" ? "selected-edit" : ""}" data-act="edit">Edit</button>
+          <button type="button" class="small ${e.decision === "rejected" ? "selected-reject" : ""}" data-act="reject">Revert</button>
+        </div>
+        <div class="edit-wrap ${e.decision === "edited" ? "" : "hidden"}" style="margin-top: 8px;">
+          ${editHint}
+          <textarea class="edit-area">${esc(currentText)}</textarea>
+          <div class="row" style="margin-top: 6px;">
+            <button type="button" class="primary small save-edit-btn">Save text</button>
+          </div>
+        </div>
+      `;
+      const editWrap = box.querySelector(".edit-wrap");
+      const area = box.querySelector(".edit-area");
+      box.querySelector('button[data-act="accept"]').addEventListener("click", () => sendPatch(e.target_id, "accept"));
+      box.querySelector('button[data-act="reject"]').addEventListener("click", () => sendPatch(e.target_id, "reject"));
+      box.querySelector('button[data-act="edit"]').addEventListener("click", () => {
+        editWrap.classList.toggle("hidden");
+      });
+      box.querySelector(".save-edit-btn").addEventListener("click", () => {
+        const val = area.value.trim();
+        if (val) sendPatch(e.target_id, "edit", val);
+      });
+      list.appendChild(box);
+    }
+
+    const rejected = preview.rejected || [];
+    const rejWrap = $("rejected-wrap");
+    if (rejected.length) {
+      rejWrap.classList.remove("hidden");
+      $("rejected-summary").textContent = `Blocked hallucinations (${rejected.length}) — rejected automatically`;
+      $("rejected-list").innerHTML = rejected.map((r) =>
+        `<div class="edit-box"><div class="tid">${esc(r.edit.target_id)}</div>` +
+        `<div class="meta">${esc(r.edit.proposed_text)}</div>` +
+        `<div class="alert err">${esc(r.reasons.join("; "))}</div></div>`
+      ).join("");
+    } else {
+      rejWrap.classList.add("hidden");
+    }
+  }
+
+  $("tab-job-text").addEventListener("click", () => {
+    state.jobMode = "text";
+    $("tab-job-text").classList.add("active");
+    $("tab-job-file").classList.remove("active");
+    $("job-text-wrap").classList.remove("hidden");
+    $("job-file-wrap").classList.add("hidden");
+  });
+
+  $("tab-job-file").addEventListener("click", () => {
+    state.jobMode = "file";
+    $("tab-job-file").classList.add("active");
+    $("tab-job-text").classList.remove("active");
+    $("job-file-wrap").classList.remove("hidden");
+    $("job-text-wrap").classList.add("hidden");
+  });
+
+  $("tab-cv").addEventListener("click", () => {
+    $("tab-cv").classList.add("active");
+    $("tab-changes").classList.remove("active");
+    $("cv-view").classList.remove("hidden");
+    $("changes-view").classList.add("hidden");
+  });
+
+  $("tab-changes").addEventListener("click", () => {
+    $("tab-changes").classList.add("active");
+    $("tab-cv").classList.remove("active");
+    $("changes-view").classList.remove("hidden");
+    $("cv-view").classList.add("hidden");
+  });
+
+  $("tailor-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("upload-error").classList.add("hidden");
+    const cvFile = $("cv-file").files[0];
+    if (!cvFile) return;
+
+    const fd = new FormData();
+    fd.append("cv_file", cvFile);
+    if (state.jobMode === "text") {
+      const txt = $("job-text").value.trim();
+      if (!txt) {
+        $("upload-error").textContent = "Paste a job description or switch to Upload File.";
+        $("upload-error").classList.remove("hidden");
+        return;
+      }
+      fd.append("job_text", txt);
+    } else {
+      const jf = $("job-file").files[0];
+      if (!jf) {
+        $("upload-error").textContent = "Select a job description file.";
+        $("upload-error").classList.remove("hidden");
+        return;
+      }
+      fd.append("job_file", jf);
+    }
+    const notesText = $("notes-text").value.trim();
+    if (notesText) fd.append("notes_text", notesText);
+    const notesFile = $("notes-file").files[0];
+    if (notesFile) fd.append("notes_file", notesFile);
+
+    $("submit-btn").disabled = true;
+    try {
+      const snap = await apiFetch("/tailor", { method: "POST", body: fd });
+      state.sessionId = snap.session_id;
+      $("upload-card").classList.add("hidden");
+      $("preview-card").classList.add("hidden");
+      setStep(2);
+      showProgress(snap);
+      pollStatus();
+    } catch (err) {
+      $("submit-btn").disabled = false;
+      $("upload-error").textContent = err.message;
+      $("upload-error").classList.remove("hidden");
+    }
+  });
+
+  function resetUi() {
+    stopPolling();
+    state.sessionId = null;
+    $("submit-btn").disabled = false;
+    $("progress-card").classList.add("hidden");
+    $("preview-card").classList.add("hidden");
+    $("upload-card").classList.remove("hidden");
+    setStep(1);
+  }
+
+  $("retry-btn").addEventListener("click", resetUi);
+  $("new-cv-btn").addEventListener("click", resetUi);
+
+  $("dl-pdf-btn").addEventListener("click", () => {
+    if (state.sessionId) window.location.href = `/sessions/${state.sessionId}/download?format=pdf`;
+  });
+  $("dl-docx-btn").addEventListener("click", () => {
+    if (state.sessionId) window.location.href = `/sessions/${state.sessionId}/download?format=docx`;
+  });
+
+  checkHealth();
+})();
+</script>
+</body>
+</html>
