@@ -1,8 +1,8 @@
-"""Rewriting step: tailor wording to the job, then filter every edit through grounding checks."""
-
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from rolefit_ai.config import Settings
+from rolefit_ai.language import cv_non_latin_scripts, detect_cv_language
 from rolefit_ai.llm import StructuredLLM
 from rolefit_ai.pipeline.gaps import answers_to_text
 from rolefit_ai.pipeline.grounding import check_edit
@@ -20,8 +20,6 @@ from rolefit_ai.schemas import (
 
 @dataclass
 class Sources:
-    """The only allowed sources of facts."""
-
     cv_text: str
     experience_notes: str = ""
     gap_answers: list[GapAnswer] = field(default_factory=list)
@@ -59,17 +57,27 @@ def propose_edits(
     cv: CVData,
     job: JobAnalysis,
     sources: Sources,
+    on_chunk: Callable[[int], None] | None = None,
 ) -> RewriteResult:
     editable = cv.editable_texts()
     source_map = sources.as_dict()
+    extra_sources = {k.value: v for k, v in source_map.items() if k is not SourceKind.CV}
+    cv_lang = detect_cv_language(cv)
+    allowed_scripts = cv_non_latin_scripts(cv)
     response = llm.complete(
         system=REWRITE_SYSTEM,
         user=build_rewrite_user_prompt(
-            editable, format_job(job), {k.value: v for k, v in source_map.items()}
+            editable,
+            format_job(job),
+            extra_sources,
+            cv_skills=cv.skills,
+            cv_language=cv_lang,
         ),
         schema=RewriteResponse,
         model=settings.llm_rewrite_model,
         temperature=settings.llm_rewrite_temperature,
+        reasoning_effort=settings.llm_rewrite_reasoning_effort,
+        on_chunk=on_chunk,
     )
 
     edits: list[BulletEdit] = []
@@ -82,7 +90,18 @@ def propose_edits(
         if proposed.target_id in seen:
             rejected.append(RejectedEdit(edit=proposed, reasons=["duplicate edit for target"]))
             continue
-        grounded, reasons = check_edit(proposed, editable[proposed.target_id], source_map, job)
+        scoped_sources = {
+            **source_map,
+            SourceKind.CV: cv.scoped_cv_source(proposed.target_id, sources.cv_text),
+        }
+        grounded, reasons = check_edit(
+            proposed,
+            editable[proposed.target_id],
+            scoped_sources,
+            job,
+            cv_language=cv_lang,
+            allowed_non_latin=allowed_scripts,
+        )
         if grounded is None:
             rejected.append(RejectedEdit(edit=proposed, reasons=reasons))
         else:

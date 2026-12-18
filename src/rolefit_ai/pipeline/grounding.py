@@ -1,15 +1,6 @@
-"""Anti-hallucination checks: every proposed edit must be grounded in the user's sources.
-
-Hard violations (edit is rejected):
-- evidence quote not found verbatim in any source;
-- new numbers/metrics, technologies, cloud services or job keywords absent from evidence;
-- role/scope inflation ("led", "managed", ...) absent from evidence.
-Soft violations (edit kept, warning shown to the user):
-- clichés / buzzwords, suspicious length growth.
-"""
-
 import re
 
+from rolefit_ai.language import check_language_preservation
 from rolefit_ai.pipeline.textmatch import contains, has_term, norm
 from rolefit_ai.schemas import BulletEdit, Evidence, JobAnalysis, ProposedEdit, SourceKind
 
@@ -49,7 +40,6 @@ _TECHY_RE = re.compile(r"[A-Z].*[A-Z]|\d|[+#/]|\.[a-z]")
 
 
 def _resolve_evidence(ev: Evidence, sources: dict[SourceKind, str]) -> Evidence | None:
-    """Return evidence with a corrected source label, or None if the quote is not verbatim."""
     if contains(sources.get(ev.source, ""), ev.quote):
         return ev
     for kind, text in sources.items():
@@ -69,10 +59,9 @@ def _unsupported_terms(proposed: str, allowed: str, job_terms: set[str]) -> list
     for term in TECH_TERMS | job_terms:
         if has_term(proposed, term) and not has_term(allowed, term):
             found.add(term)
-    allowed_norm = norm(allowed)
     for tok in _TOKEN_RE.findall(proposed):
         tok = tok.strip(".")
-        if len(tok) > 1 and _TECHY_RE.search(tok) and tok.lower() not in allowed_norm:
+        if len(tok) > 1 and _TECHY_RE.search(tok) and not has_term(allowed, tok):
             found.add(tok)
     return sorted(found)
 
@@ -82,14 +71,19 @@ def check_edit(
     original_text: str,
     sources: dict[SourceKind, str],
     job: JobAnalysis | None = None,
+    cv_language: str | None = None,
+    allowed_non_latin: set[str] | None = None,
 ) -> tuple[BulletEdit | None, list[str]]:
-    """Validate one edit. Returns (grounded edit, []) or (None, rejection reasons)."""
     reasons: list[str] = []
     proposed = edit.proposed_text.strip()
     if not proposed:
         return None, ["empty proposed_text"]
     if norm(proposed) == norm(original_text):
         return None, ["no change"]
+    if lang_error := check_language_preservation(
+        original_text, proposed, cv_language, allowed_non_latin
+    ):
+        reasons.append(lang_error)
 
     evidence: list[Evidence] = []
     for ev in edit.evidence:

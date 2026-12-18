@@ -1,5 +1,3 @@
-"""Text matching helpers used for evidence checks and gap detection."""
-
 import re
 import unicodedata
 
@@ -14,16 +12,25 @@ def norm(text: str) -> str:
 
 
 def contains(haystack: str, needle: str) -> bool:
-    """Whitespace/case-insensitive verbatim containment; ignores trailing punctuation/bullets."""
     n = norm(needle).strip(" .,;:-\"'")
     n = re.sub(r"^[-•*]\s*", "", n)
-    return len(n) >= 3 and n in norm(haystack)
+    if len(n) >= 3:
+        return n in norm(haystack)
+    if len(n) == 2:
+        return has_term(haystack, n)
+    return False
 
 
 def has_term(text: str, term: str) -> bool:
-    """Word-boundary-aware term search (works for 'C#', 'CI/CD', 'Node.js')."""
     t = norm(term)
     if not t:
         return False
-    pattern = rf"(?<![\w]){re.escape(t)}(?![\w])"
+    prefix = r"(?<![\w])" if t[0] == "." else r"(?<![\w.])"
+    if t[-1] == "+":
+        suffix = r"(?![+#A-Za-z_])"
+    elif t[-1] == "#":
+        suffix = r"(?![#\w])"
+    else:
+        suffix = r"(?![\w+#])"
+    pattern = rf"{prefix}{re.escape(t)}{suffix}"
     return re.search(pattern, norm(text)) is not None

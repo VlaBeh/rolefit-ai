@@ -94,7 +94,6 @@ def test_skill_additions_need_evidence() -> None:
     )
     edit = propose_skill_additions(cv, job, sources)
     assert edit is not None and edit.target_id == "skills"
-    # Python already listed; Kafka answered "no"; Terraform unanswered.
     assert edit.proposed_text == "Backend: Python, Django; Tools: Git; Docker; AWS; Redis"
     assert {(e.source, e.quote) for e in edit.evidence} == {
         (SourceKind.CV, "Packaged services with Docker"),

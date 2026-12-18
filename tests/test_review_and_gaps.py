@@ -88,9 +88,28 @@ def test_apply_uses_only_user_decisions() -> None:
         "exp1.b1": "Built REST API",
         "exp1.b2": "Wrote tests",
     }
-    assert cv.experience[0].bullets[0].text == "Built API"  # original untouched
+    assert cv.experience[0].bullets[0].text == "Built API"
     assert "- Built REST API" in render_markdown(result)
 
 
 def test_inline_diff() -> None:
     assert inline_diff("Built API", "Built REST API") == "Built {+REST+} API"
+
+
+def test_preview_includes_or_excludes_pending_edits() -> None:
+    cv = make_cv()
+    session = ReviewSession(
+        cv,
+        [
+            make_edit("exp1.b1", "Built API", "Built REST API"),
+            make_edit("exp1.b2", "Wrote tests", "Wrote pytest tests"),
+        ],
+    )
+    session.accept("exp1.b1")
+    with_pending = session.preview(include_pending=True)
+    assert with_pending.editable_texts()["exp1.b1"] == "Built REST API"
+    assert with_pending.editable_texts()["exp1.b2"] == "Wrote pytest tests"
+
+    only_accepted = session.preview(include_pending=False)
+    assert only_accepted.editable_texts()["exp1.b1"] == "Built REST API"
+    assert only_accepted.editable_texts()["exp1.b2"] == "Wrote tests"

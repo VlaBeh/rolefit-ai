@@ -1,5 +1,3 @@
-"""Interactive terminal flow: extract -> gap questions -> rewrite -> review diffs -> save."""
-
 import argparse
 import sys
 from collections.abc import Callable
@@ -9,7 +7,7 @@ from pydantic import ValidationError
 
 from rolefit_ai.config import Settings, get_settings
 from rolefit_ai.errors import RolefitError
-from rolefit_ai.ingestion import load_document
+from rolefit_ai.ingestion import load_document, parse_cv_fast
 from rolefit_ai.llm import OpenAICompatibleLLM, StructuredLLM
 from rolefit_ai.pipeline import (
     Sources,
@@ -20,8 +18,16 @@ from rolefit_ai.pipeline import (
     propose_skill_additions,
     unverified_items,
 )
-from rolefit_ai.review import ReviewSession, inline_diff, render_markdown
-from rolefit_ai.schemas import GapAnswer
+from rolefit_ai.review import (
+    ReviewSession,
+    inline_diff,
+    render_docx,
+    render_markdown,
+    render_pdf,
+)
+from rolefit_ai.schemas import CVData, GapAnswer
+
+_OUTPUT_SUFFIXES = {"", ".md", ".txt", ".pdf", ".docx"}
 
 
 def _ask(prompt: str) -> str:
@@ -36,14 +42,23 @@ def _err(message: str) -> None:
 
 
 def _check_output_path(output: Path) -> None:
+    suffix = output.suffix.lower()
+    if suffix not in _OUTPUT_SUFFIXES:
+        raise RolefitError(f"Unsupported output format '{suffix}'. Use .md, .txt, .pdf, or .docx.")
     parent = output.expanduser().resolve().parent
     if not parent.is_dir():
         raise RolefitError(f"Output folder does not exist: {parent}")
 
 
-def _save(output: Path, markdown: str) -> None:
+def _save(output: Path, cv: CVData) -> None:
+    suffix = output.suffix.lower()
     try:
-        output.write_text(markdown, encoding="utf-8")
+        if suffix == ".pdf":
+            output.write_bytes(render_pdf(cv))
+        elif suffix == ".docx":
+            output.write_bytes(render_docx(cv))
+        else:
+            output.write_text(render_markdown(cv), encoding="utf-8")
     except OSError as exc:
         raise RolefitError(f"Could not write {output}: {exc.strerror or exc}") from exc
 
@@ -57,7 +72,6 @@ def run_tailor(
     settings: Settings,
     preflight: Callable[[], None] | None = None,
 ) -> int:
-    # Validate all inputs before spending minutes on LLM calls.
     _check_output_path(output)
     cv_text = load_document(cv_path)
     job_text = load_document(job_path)
@@ -66,7 +80,7 @@ def run_tailor(
         preflight()
 
     print("→ Extracting CV and job requirements...")
-    cv = extract_cv(llm, settings, cv_text)
+    cv = parse_cv_fast(cv_text) or extract_cv(llm, settings, cv_text)
     job = extract_job(llm, settings, job_text)
     for tid in unverified_items(cv, cv_text):
         print(f"  ! {tid}: extracted text is not verbatim in the CV — review carefully")
@@ -90,7 +104,7 @@ def run_tailor(
         edits.append(skill_edit)
     if not edits:
         print("No grounded edits proposed. CV left unchanged.")
-        _save(output, render_markdown(cv))
+        _save(output, cv)
         print(f"✓ Saved structured CV to {output}")
         return 0
 
@@ -121,7 +135,7 @@ def run_tailor(
                 continue
             break
 
-    _save(output, render_markdown(session.apply()))
+    _save(output, session.apply())
     print(f"\n✓ Saved reviewed CV to {output}")
     return 0
 
@@ -147,7 +161,13 @@ def main(argv: list[str] | None = None) -> int:
     tailor.add_argument("cv", type=Path, help="CV file (.pdf, .docx, .txt, .md)")
     tailor.add_argument("job", type=Path, help="Job description file (.txt, .md, .pdf, .docx)")
     tailor.add_argument("--notes", type=Path, help="Extra experience notes (free text)")
-    tailor.add_argument("-o", "--output", type=Path, default=Path("tailored_cv.md"))
+    tailor.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        default=Path("tailored_cv.md"),
+        help="Output CV path (.md, .pdf, .docx)",
+    )
     sub.add_parser("config", help="Show active LLM configuration.")
     sub.add_parser("check", help="Verify the LLM endpoint is reachable and models are installed.")
 

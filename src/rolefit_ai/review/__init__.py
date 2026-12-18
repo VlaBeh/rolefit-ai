@@ -1,5 +1,4 @@
-"""Diff review (original_text -> proposed_text, why_changed) and final rendering."""
-
+from rolefit_ai.review.export import render_docx, render_pdf
 from rolefit_ai.review.render import render_markdown
 from rolefit_ai.review.session import (
     Decision,
@@ -15,5 +14,7 @@ __all__ = [
     "ReviewItem",
     "ReviewSession",
     "inline_diff",
+    "render_docx",
     "render_markdown",
+    "render_pdf",
 ]

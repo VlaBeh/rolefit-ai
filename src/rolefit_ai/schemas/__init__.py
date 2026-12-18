@@ -1,5 +1,3 @@
-"""Pydantic schemas for CV data, job analysis, gaps and evidence-backed edits."""
-
 from rolefit_ai.schemas.models import (
     Bullet,
     BulletEdit,
@@ -18,6 +16,7 @@ from rolefit_ai.schemas.models import (
     ProposedEdit,
     RejectedEdit,
     RewriteResponse,
+    SectionTitles,
     SourceKind,
     split_skills,
 )
@@ -40,6 +39,7 @@ __all__ = [
     "ProposedEdit",
     "RejectedEdit",
     "RewriteResponse",
+    "SectionTitles",
     "SourceKind",
     "split_skills",
 ]

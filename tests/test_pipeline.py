@@ -18,14 +18,30 @@ SETTINGS = Settings(_env_file=None, llm_extraction_temperature=0.1, llm_rewrite_
 
 
 class FakeLLM:
-    """Returns canned objects per schema and records each call."""
-
     def __init__(self, responses: dict[type, Any]) -> None:
         self.responses = responses
         self.calls: list[dict[str, Any]] = []
 
-    def complete(self, *, system, user, schema, model, temperature):
-        self.calls.append({"schema": schema, "temperature": temperature, "system": system})
+    def complete(
+        self,
+        *,
+        system,
+        user,
+        schema,
+        model,
+        temperature,
+        reasoning_effort=None,
+        on_chunk=None,
+    ):
+        self.calls.append(
+            {
+                "schema": schema,
+                "temperature": temperature,
+                "system": system,
+                "user": user,
+                "reasoning_effort": reasoning_effort,
+            }
+        )
         return self.responses[schema]
 
 
@@ -33,13 +49,14 @@ def test_steps_are_separate_calls_with_their_own_temperature() -> None:
     llm = FakeLLM(
         {
             ExtractedCV: ExtractedCV(
+                skills=["Django", "PostgreSQL"],
                 experience=[
                     ExtractedExperience(
                         title="Dev",
                         company="Acme",
                         bullets=["Worked on billing API in Django", "Wrote tests"],
                     )
-                ]
+                ],
             ),
             JobAnalysis: JobAnalysis(role="Backend", must_have=["Django", "AWS"]),
             RewriteResponse: RewriteResponse(
@@ -69,10 +86,22 @@ def test_steps_are_separate_calls_with_their_own_temperature() -> None:
 
     cv = extract_cv(llm, SETTINGS, CV_TEXT)
     job = extract_job(llm, SETTINGS, "Backend dev. Django, AWS required.")
-    result = propose_edits(llm, SETTINGS, cv, job, Sources(cv_text=CV_TEXT))
+    result = propose_edits(
+        llm,
+        SETTINGS,
+        cv,
+        job,
+        Sources(cv_text=CV_TEXT, experience_notes="Added Redis cache."),
+    )
 
     assert [c["temperature"] for c in llm.calls] == [0.1, 0.1, 0.3]
-    assert len({c["system"] for c in llm.calls}) == 3  # three distinct single-purpose prompts
+    assert [c["reasoning_effort"] for c in llm.calls] == ["none", "none", "none"]
+    assert len({c["system"] for c in llm.calls}) == 3
+    rewrite_user = llm.calls[2]["user"]
+    assert "### cv" not in rewrite_user
+    assert rewrite_user.count("Worked on billing API in Django") == 1
+    assert "CV SKILLS (source: cv):\nDjango; PostgreSQL" in rewrite_user
+    assert "### experience_notes\nAdded Redis cache." in rewrite_user
     assert [e.target_id for e in result.edits] == ["exp1.b1"]
     assert result.edits[0].original_text == "Worked on billing API in Django"
     assert result.edits[0].evidence[0].quote == "billing API in Django"

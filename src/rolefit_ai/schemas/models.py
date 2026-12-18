@@ -1,11 +1,10 @@
-"""Pydantic schemas shared by the pipeline steps."""
-
+import re
 from enum import StrEnum
 from typing import ClassVar
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-# ---------- Sources of truth ----------
+from rolefit_ai.language import DEFAULT_SECTION_TITLES, detect_cv_language
 
 
 class SourceKind(StrEnum):
@@ -17,9 +16,6 @@ class SourceKind(StrEnum):
 class Evidence(BaseModel):
     source: SourceKind = Field(description="Which input the quote comes from.")
     quote: str = Field(description="Exact verbatim quote copied from that source.")
-
-
-# ---------- Extraction (LLM output, temperature 0-0.2) ----------
 
 
 class Contacts(BaseModel):
@@ -49,10 +45,32 @@ class ExtractedProject(BaseModel):
 
 
 class ExtraSection(BaseModel):
-    """Any CV section not covered by the fields above (awards, publications, ...)."""
-
     title: str
     lines: list[str] = Field(default_factory=list, description="Verbatim lines of the section.")
+
+
+class SectionTitles(BaseModel):
+    summary: str = ""
+    skills: str = ""
+    experience: str = ""
+    projects: str = ""
+    education: str = ""
+    certifications: str = ""
+    languages: str = ""
+    other: str = ""
+
+    def non_empty_values(self) -> list[str]:
+        return [v.strip() for v in self.model_dump().values() if v and v.strip()]
+
+    def merged_with(self, override: "SectionTitles | dict[str, str] | None") -> "SectionTitles":
+        if override is None:
+            return self.model_copy()
+        extra = override if isinstance(override, dict) else override.model_dump()
+        base = self.model_dump()
+        for key, val in extra.items():
+            if key in base and isinstance(val, str) and val.strip():
+                base[key] = val.strip()
+        return SectionTitles(**base)
 
 
 class ExtractedCV(BaseModel):
@@ -70,7 +88,14 @@ class ExtractedCV(BaseModel):
     languages: list[str] = Field(
         default_factory=list, description='Spoken languages with level, e.g. "English - B2".'
     )
-    extra_sections: list[ExtraSection] = Field(default_factory=list)
+    extra_sections: list[ExtraSection] = Field(
+        default_factory=list,
+        description="Any CV sections not covered above (awards, publications, ...).",
+    )
+    section_titles: SectionTitles = Field(
+        default_factory=SectionTitles,
+        description="Exact verbatim section headings from the CV; leave empty if absent.",
+    )
 
 
 class JobAnalysis(BaseModel):
@@ -79,9 +104,6 @@ class JobAnalysis(BaseModel):
     nice_to_have: list[str] = Field(default_factory=list)
     responsibilities: list[str] = Field(default_factory=list)
     keywords: list[str] = Field(default_factory=list, description="ATS terms from the posting.")
-
-
-# ---------- Internal CV model with stable ids ----------
 
 
 class Bullet(BaseModel):
@@ -114,11 +136,8 @@ SKILLS_SEPARATOR = "; "
 
 
 def split_skills(text: str) -> list[str]:
-    """Parse a skills line produced by `CVData.skills_text()` or typed by the user.
-
-    Splits on ';' and newlines only, so grouped skills such as
-    "Backend: Python, Django" survive a round-trip intact.
-    """
+    if ";" not in text and ":" not in text:
+        return dedupe_skills(re.split(r"[,\n]", text))
     return dedupe_skills(text.replace("\n", ";").split(";"))
 
 
@@ -145,13 +164,27 @@ class CVData(BaseModel):
     certifications: list[str] = Field(default_factory=list)
     languages: list[str] = Field(default_factory=list)
     extra_sections: list[ExtraSection] = Field(default_factory=list)
+    language: str = ""
+    section_titles: SectionTitles = Field(default_factory=SectionTitles)
 
     SUMMARY_ID: ClassVar[str] = "summary"
     SKILLS_ID: ClassVar[str] = "skills"
 
+    @field_validator("section_titles", mode="before")
     @classmethod
-    def from_extracted(cls, data: ExtractedCV) -> "CVData":
-        return cls(
+    def _coerce_section_titles(cls, value: object) -> object:
+        if value is None:
+            return SectionTitles()
+        return value
+
+    @classmethod
+    def from_extracted(
+        cls,
+        data: ExtractedCV,
+        section_titles: SectionTitles | dict[str, str] | None = None,
+    ) -> "CVData":
+        merged_titles = data.section_titles.merged_with(section_titles)
+        cv = cls(
             name=data.name,
             headline=data.headline,
             contacts=data.contacts,
@@ -161,6 +194,7 @@ class CVData(BaseModel):
             certifications=data.certifications,
             languages=data.languages,
             extra_sections=[s for s in data.extra_sections if s.title.strip() or s.lines],
+            section_titles=merged_titles,
             experience=[
                 Experience(
                     title=e.title,
@@ -184,6 +218,8 @@ class CVData(BaseModel):
                 for i, p in enumerate(data.projects, start=1)
             ],
         )
+        cv.language = detect_cv_language(cv)
+        return cv
 
     def _all_bullets(self) -> list[Bullet]:
         out = [b for exp in self.experience for b in exp.bullets]
@@ -197,14 +233,34 @@ class CVData(BaseModel):
         return SKILLS_SEPARATOR.join(self.skills)
 
     def editable_texts(self) -> dict[str, str]:
-        """Texts the LLM may rewrite, keyed by target id.
-
-        Skills are deliberately excluded: they change only through deterministic,
-        evidence-backed skill additions (see pipeline.skills), never via free-form LLM output.
-        """
         texts = {self.SUMMARY_ID: self.summary} if self.summary else {}
         texts.update({b.id: b.text for b in self._all_bullets()})
         return texts
+
+    def section_title(self, key: str) -> str:
+        custom = getattr(self.section_titles, key, "")
+        if isinstance(custom, str) and custom.strip():
+            return custom.strip()
+        return DEFAULT_SECTION_TITLES.get(key, key.title())
+
+    def scoped_cv_source(self, target_id: str, full_cv_text: str) -> str:
+        if target_id == self.SUMMARY_ID:
+            return "\n".join(p for p in (full_cv_text, self.summary, self.skills_text()) if p)
+        head = target_id.split(".", 1)[0]
+        if head.startswith("exp") and head[3:].isdigit():
+            idx = int(head[3:]) - 1
+            if 0 <= idx < len(self.experience):
+                exp = self.experience[idx]
+                parts = [exp.title, exp.company, exp.period, *(b.text for b in exp.bullets)]
+                return "\n".join(p for p in parts if p)
+        if head.startswith("proj") and head[4:].isdigit():
+            idx = int(head[4:]) - 1
+            if 0 <= idx < len(self.projects):
+                proj = self.projects[idx]
+                desc = proj.description.text if proj.description else ""
+                parts = [proj.name, proj.link, desc, *(b.text for b in proj.bullets)]
+                return "\n".join(p for p in parts if p)
+        return full_cv_text
 
     def with_replacements(self, replacements: dict[str, str]) -> "CVData":
         cv = self.model_copy(deep=True)
@@ -218,9 +274,6 @@ class CVData(BaseModel):
         return cv
 
 
-# ---------- Gap analysis ----------
-
-
 class GapQuestion(BaseModel):
     id: str
     requirement: str
@@ -230,10 +283,7 @@ class GapQuestion(BaseModel):
 class GapAnswer(BaseModel):
     question_id: str
     requirement: str
-    answer: str = Field(description="User's own words. Empty means 'no experience'.")
-
-
-# ---------- Rewriting (LLM output) ----------
+    answer: str
 
 
 class ProposedEdit(BaseModel):
@@ -250,8 +300,6 @@ class RewriteResponse(BaseModel):
 
 
 class BulletEdit(BaseModel):
-    """A grounded edit ready for human review."""
-
     target_id: str
     original_text: str
     proposed_text: str

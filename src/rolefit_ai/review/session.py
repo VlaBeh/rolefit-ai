@@ -1,5 +1,3 @@
-"""Human-in-the-loop review: nothing reaches the final CV without an explicit decision."""
-
 import difflib
 from enum import StrEnum
 
@@ -35,7 +33,6 @@ class ReviewSession:
         item.decision, item.final_text = Decision.ACCEPTED, item.edit.proposed_text
 
     def edit(self, target_id: str, text: str) -> None:
-        """User-written text is trusted: the user is the source of truth about their experience."""
         if not text.strip():
             raise ValueError("Edited text must not be empty; use reject() instead.")
         item = self.items[target_id]
@@ -49,20 +46,22 @@ class ReviewSession:
     def pending(self) -> list[str]:
         return [tid for tid, it in self.items.items() if it.decision is Decision.PENDING]
 
+    def preview(self, include_pending: bool = False) -> CVData:
+        replacements: dict[str, str] = {}
+        for tid, it in self.items.items():
+            if it.decision in (Decision.ACCEPTED, Decision.EDITED) and it.final_text:
+                replacements[tid] = it.final_text
+            elif include_pending and it.decision is Decision.PENDING:
+                replacements[tid] = it.edit.proposed_text
+        return self.cv.with_replacements(replacements)
+
     def apply(self) -> CVData:
-        """Build the tailored CV. Refuses to run while any edit is still undecided."""
         if self.pending:
             raise PendingReviewError(f"Undecided edits: {', '.join(self.pending)}")
-        replacements = {
-            tid: it.final_text
-            for tid, it in self.items.items()
-            if it.decision in (Decision.ACCEPTED, Decision.EDITED) and it.final_text
-        }
-        return self.cv.with_replacements(replacements)
+        return self.preview(include_pending=False)
 
 
 def inline_diff(original: str, proposed: str) -> str:
-    """Word-level diff: [-removed-] {+added+}."""
     a, b = original.split(), proposed.split()
     out: list[str] = []
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(a=a, b=b).get_opcodes():

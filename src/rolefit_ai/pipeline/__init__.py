@@ -1,5 +1,3 @@
-"""Pipeline steps: Extraction -> Gap analysis -> Rewriting -> Grounding checks -> Skills."""
-
 from rolefit_ai.pipeline.extraction import extract_cv, extract_job, unverified_items
 from rolefit_ai.pipeline.gaps import answers_to_text, find_gaps, has_answer
 from rolefit_ai.pipeline.grounding import check_edit

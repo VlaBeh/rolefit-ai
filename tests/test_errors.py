@@ -15,9 +15,6 @@ from rolefit_ai.schemas import JobAnalysis
 LOCAL = Settings(_env_file=None, llm_base_url="http://127.0.0.1:9/v1", llm_timeout_seconds=5)
 
 
-# ---------- documents ----------
-
-
 def test_missing_file(tmp_path: Path) -> None:
     with pytest.raises(DocumentError, match="File not found"):
         load_document(tmp_path / "nope.pdf")
@@ -47,9 +44,6 @@ def test_corrupted_pdf(tmp_path: Path) -> None:
     path.write_bytes(b"not a pdf at all")
     with pytest.raises(DocumentError, match="Could not read"):
         load_document(path)
-
-
-# ---------- LLM ----------
 
 
 def _llm_with(fake) -> OpenAICompatibleLLM:
@@ -97,9 +91,6 @@ def test_ensure_models_reports_missing_and_accepts_latest_tag() -> None:
         llm.ensure_models(["qwen3.5:9b", "qwen3:14b"])
 
 
-# ---------- CLI ----------
-
-
 def test_cli_reports_missing_cv_without_traceback(tmp_path: Path, capsys) -> None:
     job = tmp_path / "job.txt"
     job.write_text("Backend developer, Python")
@@ -116,3 +107,44 @@ def test_cli_reports_unreachable_ollama(tmp_path: Path, capsys, monkeypatch) -> 
     code = main(["tailor", str(cv), str(job), "-o", str(tmp_path / "out.md")])
     assert code == 1
     assert "Cannot connect" in capsys.readouterr().err
+
+
+def test_streaming_passes_reasoning_effort_and_reports_chunks() -> None:
+    captured: dict[str, object] = {}
+
+    def _create(**kwargs):
+        captured.update(kwargs)
+        return [
+            SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        delta=SimpleNamespace(content='{"role": ', reasoning=""),
+                        finish_reason=None,
+                    )
+                ]
+            ),
+            SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        delta=SimpleNamespace(content='"Backend"}', reasoning=None),
+                        finish_reason="stop",
+                    )
+                ]
+            ),
+        ]
+
+    fake = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=_create)))
+    counts: list[int] = []
+    result = _llm_with(fake).complete(
+        system="s",
+        user="u",
+        schema=JobAnalysis,
+        model="qwen3.5:4b",
+        temperature=0.0,
+        reasoning_effort="none",
+        on_chunk=counts.append,
+    )
+    assert result.role == "Backend"
+    assert captured["stream"] is True
+    assert captured["reasoning_effort"] == "none"
+    assert sum(counts) == 2

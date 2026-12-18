@@ -1,12 +1,6 @@
-"""Gap analysis: deterministic detection of job requirements missing from the user's sources.
-
-Missing requirements become questions for the user instead of invented content.
-"""
-
 from rolefit_ai.pipeline.textmatch import has_term, norm
 from rolefit_ai.schemas import GapAnswer, GapQuestion, JobAnalysis
 
-# Answers that mean "no experience" are treated exactly like an empty answer.
 _NEGATIVE_ANSWERS = {"no", "n", "nope", "none", "-", "n/a", "na", "ні", "нi", "нет"}
 
 
@@ -39,5 +33,4 @@ def find_gaps(job: JobAnalysis, cv_text: str, experience_notes: str = "") -> lis
 
 
 def answers_to_text(answers: list[GapAnswer]) -> str:
-    """Only real (non-empty, non-negative) answers become an allowed source of facts."""
     return "\n".join(f"{a.requirement}: {a.answer.strip()}" for a in answers if has_answer(a))

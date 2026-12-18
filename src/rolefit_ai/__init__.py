@@ -1,5 +1,3 @@
-"""RoleFit AI — CV tailoring grounded in the user's real experience."""
-
 __version__ = "0.1.0"
 
 
