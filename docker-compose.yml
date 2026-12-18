@@ -1,0 +1,68 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_CONTEXT_LENGTH: "${OLLAMA_CONTEXT_LENGTH:-6144}"
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: "q8_0"
+      OLLAMA_KEEP_ALIVE: "30m"
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  ollama-init:
+    image: ollama/ollama:latest
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      EXTRACTION_MODEL: ${LLM_EXTRACTION_MODEL:-qwen3.5:2b}
+      REWRITE_MODEL: ${LLM_REWRITE_MODEL:-qwen3.5:2b}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        ollama pull "$$EXTRACTION_MODEL"
+        if [ "$$REWRITE_MODEL" != "$$EXTRACTION_MODEL" ]; then
+          ollama pull "$$REWRITE_MODEL"
+        fi
+
+  api:
+    build: .
+    image: rolefit-ai:latest
+    depends_on:
+      ollama-init:
+        condition: service_completed_successfully
+    ports:
+      - "${API_BIND_HOST:-127.0.0.1}:8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      LLM_BASE_URL: ${DOCKER_LLM_BASE_URL:-http://ollama:11434/v1}
+
+  rolefit:
+    build: .
+    image: rolefit-ai:latest
+    profiles: ["cli"]
+    entrypoint: ["rolefit-ai"]
+    depends_on:
+      ollama-init:
+        condition: service_completed_successfully
+    stdin_open: true
+    tty: true
+    working_dir: /work
+    volumes:
+      - .:/work
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      LLM_BASE_URL: ${DOCKER_LLM_BASE_URL:-http://ollama:11434/v1}
+
+volumes:
+  ollama_data:
